@@ -89,6 +89,15 @@ changes what happens.
 prdb finds the project's source from the trace's location: the nearest
 directory, from the trace's up, with a `.pproj` file.
 
+PChecker names a machine for the interface it was created as, so in a test
+case that binds another machine to an interface, as
+`{ AbstractServer -> Server }` does, a trace calls the `AbstractServer` it
+runs `Server(2)`. prdb follows the test case's modules to the machine that
+ran: it reads the test case from the `--test-method` line of the schedule
+beside the trace (`bug.schedule` for `bug.trace.json`), or of the
+`.schedule` file given, or else takes the one `--testcase` names. Without
+one, it takes each machine to be the one of its interface's name.
+
 ## Diagrams
 
 `prdb diagram` draws a trace as a space-time diagram, in SVG: a column

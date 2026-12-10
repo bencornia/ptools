@@ -5,6 +5,7 @@ package source
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -94,6 +95,13 @@ type Index struct {
 	events map[string]bool
 	// enums are the declared enums' constants, by name, with their values.
 	enums map[string]int
+	// modules are the named modules' expressions, and tests the test
+	// cases' (a refinement test's implementation), by name.
+	modules, tests map[string]Node
+	// bindings maps each interface that the test case Bind was given
+	// binds to a machine of another name, as { AbstractServer -> Server }
+	// does, to that machine's name.
+	bindings map[string]string
 }
 
 // skipped are directories that hold generated code or checker output.
@@ -109,7 +117,8 @@ func Load(root string) (*Index, error) {
 	if err != nil {
 		return nil, err
 	}
-	x := &Index{Root: root, Machines: map[string]*Machine{}, Functions: map[string]Node{}, events: map[string]bool{}, enums: map[string]int{}}
+	x := &Index{Root: root, Machines: map[string]*Machine{}, Functions: map[string]Node{}, events: map[string]bool{}, enums: map[string]int{},
+		modules: map[string]Node{}, tests: map[string]Node{}}
 	parser := sitter.NewParser()
 	defer parser.Close()
 	if err := parser.SetLanguage(sitter.NewLanguage(tree_sitter_p.Language())); err != nil {
@@ -229,9 +238,108 @@ func (x *Index) index(f *File) {
 		case "enum_type_declaration":
 			x.indexEnum(f, n)
 			return false
+		case "named_module_declaration", "safety_test_declaration", "refinement_test_declaration":
+			field, into := "test_name", x.tests
+			if n.Kind() == "named_module_declaration" {
+				field, into = "name", x.modules
+			}
+			name := n.ChildByFieldName(field)
+			for _, c := range children(n) {
+				if name != nil && isModuleExpression(c) {
+					into[name.Utf8Text(f.Text)] = Node{f, c}
+					break
+				}
+			}
+			return false
 		}
 		return true
 	})
+}
+
+// isModuleExpression reports whether n is a module expression, such as
+// { Server, Database } or union Client, Bank.
+func isModuleExpression(n *sitter.Node) bool {
+	return n.Kind() == "named_module" || strings.HasSuffix(n.Kind(), "module_expression")
+}
+
+// Bind makes Machine follow the bindings of the test case named test, as
+// PChecker ran it: a trace names a machine for the interface it was
+// created as, which a module like { AbstractServer -> Server } binds to a
+// machine of another name. A parameterised test's cases, named
+// <test>___<param>_<value>..., bind as the test does. An unknown test, or
+// "", binds each interface to the machine of its own name.
+func (x *Index) Bind(test string) {
+	n, ok := x.tests[test]
+	if !ok {
+		base, _, _ := strings.Cut(test, "___")
+		n, ok = x.tests[base]
+	}
+	x.bindings = nil
+	if ok {
+		x.bindings = x.bind(n, map[string]bool{})
+	}
+}
+
+// bind returns the bindings of the module expression n, from interface to
+// machine. expanding holds the named modules being expanded, so that a
+// module that names itself ends.
+func (x *Index) bind(n Node, expanding map[string]bool) map[string]string {
+	b := map[string]string{}
+	switch n.Kind() {
+	case "primitve_module_expression":
+		for _, c := range children(n.Node) {
+			machine, iface := c.ChildByFieldName("m_name"), c.ChildByFieldName("i_name")
+			if machine == nil {
+				continue
+			}
+			if iface == nil {
+				iface = machine
+			}
+			b[n.text(iface)] = n.text(machine)
+		}
+	case "named_module":
+		name := n.text(n.Node)
+		if m, ok := x.modules[name]; ok && !expanding[name] {
+			expanding[name] = true
+			b = x.bind(m, expanding)
+			delete(expanding, name)
+		}
+	case "rename_module_expression":
+		old, renamed := n.ChildByFieldName("old_name"), n.ChildByFieldName("new_name")
+		for _, c := range children(n.Node) {
+			if isModuleExpression(c) {
+				b = x.bind(Node{n.File, c}, expanding)
+			}
+		}
+		if old != nil && renamed != nil {
+			if machine, ok := b[n.text(old)]; ok {
+				delete(b, n.text(old))
+				b[n.text(renamed)] = machine
+			}
+		}
+	default:
+		// Parentheses, compose, union, and hiding, asserting or choosing
+		// main in a module, keep its modules' bindings.
+		for _, c := range children(n.Node) {
+			if isModuleExpression(c) {
+				maps.Copy(b, x.bind(Node{n.File, c}, expanding))
+			}
+		}
+	}
+	return b
+}
+
+// Machine returns the machine that a trace's machine type, such as
+// "Server" for "Server(2)", names under the test case Bind was given: the
+// one bound to that interface, or else the machine or spec of that name.
+// It returns nil if there's none.
+func (x *Index) Machine(name string) *Machine {
+	if machine, ok := x.bindings[name]; ok {
+		if m := x.Machines[machine]; m != nil {
+			return m
+		}
+	}
+	return x.Machines[name]
 }
 
 func (x *Index) indexMachine(m *Machine) {

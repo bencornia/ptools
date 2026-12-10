@@ -443,7 +443,7 @@ func (s *server) stackTrace(thread int) []godap.StackFrame {
 		name = state + ": " + name
 	}
 	frames := []godap.StackFrame{frame(thread*framesPerThread, name, s.session.Where[i])}
-	if m := s.session.Source.Machines[step.MachineType()]; m != nil {
+	if m := s.session.Source.Machine(step.MachineType()); m != nil {
 		kind := "machine"
 		if step.Monitor {
 			kind = "spec"

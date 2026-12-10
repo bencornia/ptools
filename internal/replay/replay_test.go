@@ -265,3 +265,23 @@ func TestCheckWithoutTheTool(t *testing.T) {
 		t.Errorf("Check without the P tool: %v, want ErrNoTool", err)
 	}
 }
+
+func TestScheduleTest(t *testing.T) {
+	dir := t.TempDir()
+	for name, c := range map[string]struct{ text, want string }{
+		"case.schedule":  {"--fair-scheduling\r\n--test-method:tcAbstractServer\r\n(0)\r\n", "tcAbstractServer"},
+		"param.schedule": {"--test-method:tcHello___given_3\n(0)\n", "tcHello___given_3"},
+		"none.schedule":  {"--fair-scheduling\n(0)\n", ""},
+		"missing":        {"", ""},
+	} {
+		path := filepath.Join(dir, name)
+		if name != "missing" {
+			if err := os.WriteFile(path, []byte(c.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := ScheduleTest(path); got != c.want {
+			t.Errorf("%s: test %q, want %q", name, got, c.want)
+		}
+	}
+}

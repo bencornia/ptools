@@ -59,6 +59,22 @@ func Schedule(schedule, project string, compiler []string, progress io.Writer) (
 	return traces[0], c.clean, nil
 }
 
+// ScheduleTest returns the test case a .schedule file PChecker wrote is
+// of, from its --test-method line, or "" if the file can't be read or has
+// none.
+func ScheduleTest(schedule string) string {
+	data, err := os.ReadFile(schedule)
+	if err != nil {
+		return ""
+	}
+	for line := range strings.Lines(string(data)) {
+		if test, ok := strings.CutPrefix(strings.TrimSpace(line), "--test-method:"); ok {
+			return test
+		}
+	}
+	return ""
+}
+
 // ErrNoTool is returned when the command that runs the P tool can't be
 // found. Callers say how to set it.
 var ErrNoTool = errors.New("can't find the P tool")

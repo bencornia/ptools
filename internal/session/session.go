@@ -75,7 +75,7 @@ func (s *Session) locate() {
 			ms = &machineState{}
 			machines[step.Machine] = ms
 		}
-		m := s.Source.Machines[step.MachineType()]
+		m := s.Source.Machine(step.MachineType())
 
 		switch step.Kind {
 		case "CreateStateMachine", "CreateMonitor":
@@ -420,7 +420,7 @@ func (s *Session) State(machine string) string {
 	for i := s.Pos; i >= 0; i-- {
 		step := s.Steps[i]
 		if step.Machine == machine && start == "" {
-			if m := s.Source.Machines[step.MachineType()]; m != nil {
+			if m := s.Source.Machine(step.MachineType()); m != nil {
 				start = m.Start
 			}
 		}
@@ -576,6 +576,15 @@ func Open(path string, opts Options) (s *Session, close func(), err error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	schedule := strings.TrimSuffix(tracePath, ".trace.json") + ".schedule"
+	if strings.HasSuffix(path, ".schedule") {
+		schedule = path
+	}
+	test := replay.ScheduleTest(schedule)
+	if test == "" {
+		test = opts.TestCase
+	}
+	src.Bind(test)
 	return New(steps, src), src.Close, nil
 }
 
